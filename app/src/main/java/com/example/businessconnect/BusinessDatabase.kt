@@ -10,14 +10,17 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
+        UserEntity::class,
         BusinessEntity::class,
         ProductEntity::class,
         ProductCatalogueEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class BusinessDatabase : RoomDatabase() {
+
+    abstract fun userDao(): UserDao
 
     abstract fun businessDao(): BusinessDao
 
@@ -116,9 +119,6 @@ abstract class BusinessDatabase : RoomDatabase() {
 
         // -----------------------------------------------------
         // VERSION 4 -> 5
-        //
-        // Removes the old "Other Product" catalogue item.
-        // Existing businesses and user-created products remain.
         // -----------------------------------------------------
 
         private val MIGRATION_4_5 =
@@ -132,6 +132,45 @@ abstract class BusinessDatabase : RoomDatabase() {
                         """
                         DELETE FROM product_catalogue
                         WHERE name = 'Other Product'
+                        """.trimIndent()
+                    )
+                }
+            }
+
+
+        // -----------------------------------------------------
+        // VERSION 5 -> 6
+        // Adds users table and userId column to businesses
+        // -----------------------------------------------------
+
+        private val MIGRATION_5_6 =
+            object : Migration(5, 6) {
+
+                override fun migrate(
+                    database: SupportSQLiteDatabase
+                ) {
+
+                    database.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS users (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                            username TEXT NOT NULL,
+                            passwordHash TEXT NOT NULL
+                        )
+                        """.trimIndent()
+                    )
+
+                    database.execSQL(
+                        """
+                        CREATE UNIQUE INDEX IF NOT EXISTS index_users_username
+                        ON users(username)
+                        """.trimIndent()
+                    )
+
+                    database.execSQL(
+                        """
+                        ALTER TABLE businesses
+                        ADD COLUMN userId INTEGER NOT NULL DEFAULT 1
                         """.trimIndent()
                     )
                 }
@@ -164,7 +203,8 @@ abstract class BusinessDatabase : RoomDatabase() {
                                 MIGRATION_1_2,
                                 MIGRATION_2_3,
                                 MIGRATION_3_4,
-                                MIGRATION_4_5
+                                MIGRATION_4_5,
+                                MIGRATION_5_6
                             )
                             .build()
 

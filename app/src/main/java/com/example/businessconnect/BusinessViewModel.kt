@@ -8,11 +8,12 @@ import kotlinx.coroutines.launch
 
 class BusinessViewModel(
     private val businessRepository: BusinessRepository,
-    private val productRepository: ProductRepository
+    private val productRepository: ProductRepository,
+    private val userId: Int
 ) : ViewModel() {
 
     val businesses: Flow<List<BusinessEntity>> =
-        businessRepository.getAllBusinesses()
+        businessRepository.getAllBusinesses(userId)
 
     fun saveBusiness(
         business: BusinessEntity,
@@ -24,7 +25,7 @@ class BusinessViewModel(
             val businessId =
                 businessRepository
                     .insertBusiness(
-                        business
+                        business.copy(userId = userId)
                     )
                     .toInt()
 
@@ -67,7 +68,7 @@ class BusinessViewModel(
 
             // Update the main business record.
             businessRepository.updateBusiness(
-                business
+                business.copy(userId = userId)
             )
 
             // Remove the old product records.
@@ -112,7 +113,8 @@ class BusinessViewModel(
 
 class BusinessViewModelFactory(
     private val businessRepository: BusinessRepository,
-    private val productRepository: ProductRepository
+    private val productRepository: ProductRepository,
+    private val userId: Int
 ) : ViewModelProvider.Factory {
 
     override fun <T : ViewModel> create(
@@ -129,7 +131,8 @@ class BusinessViewModelFactory(
 
             return BusinessViewModel(
                 businessRepository,
-                productRepository
+                productRepository,
+                userId
             ) as T
         }
 

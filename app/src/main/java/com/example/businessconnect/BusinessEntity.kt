@@ -9,6 +9,8 @@ data class BusinessEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Int = 0,
 
+    val userId: Int = 1,
+
     val businessName: String = "",
     val businessType: String = "",
     val registrationNumber: String = "",

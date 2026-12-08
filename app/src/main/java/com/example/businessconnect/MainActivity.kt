@@ -43,6 +43,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.example.businessconnect.ui.theme.BusinessConnectTheme
 
 
@@ -55,12 +59,95 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
 
+        val prefs = getSharedPreferences("business_connect_prefs", MODE_PRIVATE)
+
         setContent {
 
-            BusinessConnectTheme {
+            var isDarkTheme by remember {
+                mutableStateOf(prefs.getBoolean("is_dark_theme", false))
+            }
 
-                BusinessConnectRoot()
+            var userId by remember {
+                mutableStateOf(prefs.getInt("logged_in_user_id", -1))
+            }
 
+            var username by remember {
+                mutableStateOf(prefs.getString("logged_in_username", "") ?: "")
+            }
+
+            BusinessConnectTheme(darkTheme = isDarkTheme) {
+
+                val context = LocalContext.current
+                val database = remember { BusinessDatabase.getDatabase(context) }
+                val userDao = remember { database.userDao() }
+                val coroutineScope = rememberCoroutineScope()
+                var errorMessage by remember { mutableStateOf<String?>(null) }
+
+                if (userId <= 0) {
+
+                    SignInScreen(
+                        onSignIn = { inputUser, inputPass ->
+                            coroutineScope.launch {
+                                val user = userDao.getUserByUsername(inputUser)
+                                if (user != null && user.passwordHash == inputPass) {
+                                    userId = user.id
+                                    username = user.username
+                                    prefs.edit()
+                                        .putInt("logged_in_user_id", user.id)
+                                        .putString("logged_in_username", user.username)
+                                        .apply()
+                                    errorMessage = null
+                                } else {
+                                    errorMessage = "Invalid username or password"
+                                }
+                            }
+                        },
+                        onRegister = { inputUser, inputPass ->
+                            coroutineScope.launch {
+                                try {
+                                    val existing = userDao.getUserByUsername(inputUser)
+                                    if (existing != null) {
+                                        errorMessage = "Username already exists"
+                                    } else {
+                                        val newId = userDao.registerUser(
+                                            UserEntity(username = inputUser, passwordHash = inputPass)
+                                        ).toInt()
+                                        userId = newId
+                                        username = inputUser
+                                        prefs.edit()
+                                            .putInt("logged_in_user_id", newId)
+                                            .putString("logged_in_username", inputUser)
+                                            .apply()
+                                        errorMessage = null
+                                    }
+                                } catch (e: Exception) {
+                                    errorMessage = "Registration failed: ${e.localizedMessage}"
+                                }
+                            }
+                        },
+                        errorMessage = errorMessage
+                    )
+
+                } else {
+
+                    BusinessConnectRoot(
+                        userId = userId,
+                        username = username,
+                        isDarkTheme = isDarkTheme,
+                        onThemeToggle = { dark ->
+                            isDarkTheme = dark
+                            prefs.edit().putBoolean("is_dark_theme", dark).apply()
+                        },
+                        onSignOut = {
+                            userId = -1
+                            username = ""
+                            prefs.edit()
+                                .remove("logged_in_user_id")
+                                .remove("logged_in_username")
+                                .apply()
+                        }
+                    )
+                }
             }
         }
     }
@@ -68,7 +155,13 @@ class MainActivity : ComponentActivity() {
 
 
 @Composable
-private fun BusinessConnectRoot() {
+private fun BusinessConnectRoot(
+    userId: Int,
+    username: String,
+    isDarkTheme: Boolean,
+    onThemeToggle: (Boolean) -> Unit,
+    onSignOut: () -> Unit
+) {
 
     val context =
         LocalContext.current
@@ -129,11 +222,12 @@ private fun BusinessConnectRoot() {
     // ---------------------------------------------------------
 
     val businessFactory =
-        remember {
+        remember(userId) {
 
             BusinessViewModelFactory(
                 businessRepository,
-                productRepository
+                productRepository,
+                userId
             )
 
         }
@@ -174,7 +268,8 @@ private fun BusinessConnectRoot() {
     val businessViewModel:
             BusinessViewModel =
         viewModel(
-            factory = businessFactory
+            factory = businessFactory,
+            key = "business_vm_$userId"
         )
 
 
@@ -206,7 +301,15 @@ private fun BusinessConnectRoot() {
             productViewModel,
 
         productCatalogueViewModel =
-            productCatalogueViewModel
+            productCatalogueViewModel,
+
+        username = username,
+
+        isDarkTheme = isDarkTheme,
+
+        onThemeToggle = onThemeToggle,
+
+        onSignOut = onSignOut
     )
 }
 
@@ -221,7 +324,15 @@ fun BusinessConnectApp(
     ProductViewModel,
 
     productCatalogueViewModel:
-    ProductCatalogueViewModel
+    ProductCatalogueViewModel,
+
+    username: String,
+
+    isDarkTheme: Boolean,
+
+    onThemeToggle: (Boolean) -> Unit,
+
+    onSignOut: () -> Unit
 
 ) {
 
@@ -429,6 +540,36 @@ fun BusinessConnectApp(
 
 
             // =================================================
+            // PROFILE
+            // =================================================
+
+            "profile" -> {
+
+                ProfileScreen(
+
+                    username =
+                        username,
+
+                    isDarkTheme =
+                        isDarkTheme,
+
+                    onThemeToggle =
+                        onThemeToggle,
+
+                    onSignOut =
+                        onSignOut,
+
+                    onBack = {
+
+                        currentScreen =
+                            "dashboard"
+
+                    }
+                )
+            }
+
+
+            // =================================================
             // DASHBOARD
             // =================================================
 
@@ -465,6 +606,13 @@ fun BusinessConnectApp(
 
                         currentScreen =
                             "businessMap"
+
+                    },
+
+                    onOpenProfile = {
+
+                        currentScreen =
+                            "profile"
 
                     }
                 )
@@ -968,7 +1116,9 @@ fun DashboardScreen(
 
     onViewBusinesses: () -> Unit,
 
-    onViewMap: () -> Unit
+    onViewMap: () -> Unit,
+
+    onOpenProfile: () -> Unit
 
 ) {
 
@@ -1068,48 +1218,70 @@ fun DashboardScreen(
 
         ) {
 
-            Column {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth(),
+                horizontalArrangement =
+                    Arrangement.SpaceBetween,
+                verticalAlignment =
+                    Alignment.CenterVertically
+            ) {
 
-                Text(
+                Column {
 
-                    text =
-                        "BusinessConnect",
+                    Text(
 
-                    color =
-                        white,
+                        text =
+                            "BusinessConnect",
 
-                    style =
-                        MaterialTheme.typography
-                            .headlineSmall,
+                        color =
+                            white,
 
-                    fontWeight =
-                        FontWeight.Bold
+                        style =
+                            MaterialTheme.typography
+                                .headlineSmall,
 
-                )
+                        fontWeight =
+                            FontWeight.Bold
 
-
-                Spacer(
-                    modifier =
-                        Modifier.height(6.dp)
-                )
+                    )
 
 
-                Text(
+                    Spacer(
+                        modifier =
+                            Modifier.height(6.dp)
+                    )
 
-                    text =
-                        "FIELD SALES DASHBOARD",
 
-                    color =
-                        brightBlue,
+                    Text(
 
-                    style =
-                        MaterialTheme.typography
-                            .labelMedium,
+                        text =
+                            "FIELD SALES DASHBOARD",
 
-                    fontWeight =
-                        FontWeight.Bold
+                        color =
+                            brightBlue,
 
-                )
+                        style =
+                            MaterialTheme.typography
+                                .labelMedium,
+
+                        fontWeight =
+                            FontWeight.Bold
+
+                    )
+                }
+
+                androidx.compose.material3.IconButton(
+                    onClick = onOpenProfile
+                ) {
+
+                    androidx.compose.material3.Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = "Profile",
+                        tint = white
+                    )
+                }
             }
         }
 

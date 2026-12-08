@@ -33,10 +33,13 @@ class BusinessRepository(
         )
     }
 
-    fun getAllBusinesses():
-            Flow<List<BusinessEntity>> {
+    fun getAllBusinesses(
+        userId: Int
+    ): Flow<List<BusinessEntity>> {
 
-        return businessDao.getAllBusinesses()
+        return businessDao.getAllBusinesses(
+            userId
+        )
     }
 
     suspend fun getBusinessById(

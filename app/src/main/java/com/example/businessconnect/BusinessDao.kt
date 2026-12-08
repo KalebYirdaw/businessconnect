@@ -28,10 +28,13 @@ interface BusinessDao {
     @Query(
         """
         SELECT * FROM businesses
+        WHERE userId = :userId
         ORDER BY id DESC
         """
     )
-    fun getAllBusinesses(): Flow<List<BusinessEntity>>
+    fun getAllBusinesses(
+        userId: Int
+    ): Flow<List<BusinessEntity>>
 
     @Query(
         """
